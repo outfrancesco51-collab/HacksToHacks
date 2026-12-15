@@ -42,6 +42,10 @@ jobs:
 
       - name: Build game for iOS
         run: |
+          # NOTA iOS: per raylib 6.2 non esiste un XCFramework iOS ufficiale,
+          # quindi qui si resta volutamente agli XCFramework 6.0.3 di ghera.
+          # Il resto delle piattaforme usa raylib 6.2. Da riallineare quando
+          # sara' disponibile un pacchetto iOS 6.2 (o build da sorgente).
           # Download prebuilt raylib iOS XCFrameworks
           curl -LO https://github.com/ghera/raylib-iOS/releases/download/6.0.3-iOS/raylib-ios-xcframeworks-6.0.3-iOS.zip
           unzip -q raylib-ios-xcframeworks-6.0.3-iOS.zip -d raylib-xcf
@@ -58,7 +62,7 @@ jobs:
           mkdir -p build-ios/HacksToHacks.app
           CFLAGS="-target arm64-apple-ios13.0 -isysroot $IOS_SDK -O2 -fPIC -Isrc -I$RAYLIB_FW/raylib.framework/Headers -mios-version-min=13.0 -Wno-deprecated-declarations -DPLATFORM_IOS"
           
-          # Compile all .c files in src/
+          # Compile all .c files in src/ (include automaticamente expansion.c)
           for srcfile in src/*.c; do
             objfile="build-ios/$(basename "${srcfile%.c}.o")"
             $CC $CFLAGS -x c -c "$srcfile" -o "$objfile"
@@ -86,8 +90,8 @@ jobs:
               <key>CFBundleName</key><string>HacksToHacks</string>
               <key>CFBundleDisplayName</key><string>HacksToHacks</string>
               <key>CFBundlePackageType</key><string>APPL</string>
-              <key>CFBundleShortVersionString</key><string>2.4.1</string>
-              <key>CFBundleVersion</key><string>4</string>
+              <key>CFBundleShortVersionString</key><string>2.5.0</string>
+              <key>CFBundleVersion</key><string>5</string>
               <key>LSRequiresIPhoneOS</key><true/>
               <key>UIDeviceFamily</key>
               <array><integer>1</integer><integer>2</integer></array>
@@ -174,7 +178,7 @@ jobs:
       - name: Download pre-built raylib Windows SDK
         shell: pwsh
         run: |
-          $url = "https://github.com/raysan5/raylib/releases/download/5.0/raylib-5.0_win64_mingw-w64.zip"
+          $url = "https://github.com/raysan5/raylib/releases/download/6.2/raylib-6.2_win64_mingw-w64.zip"
           Invoke-WebRequest -Uri $url -OutFile raylib-win.zip
           Expand-Archive raylib-win.zip -DestinationPath raylib-win
           $RL = Get-ChildItem raylib-win -Directory | Select-Object -First 1
@@ -187,7 +191,7 @@ jobs:
           mkdir -p out-win
           gcc -O2 -Wall \
             -I"$RL/include" -Isrc \
-            src/main.c src/cJSON.c src/tween.c src/city3d.c src/cutscene.c src/minigame_fingerprint.c src/minigame_wires.c src/minigame_qte.c \
+            src/main.c src/cJSON.c src/tween.c src/city3d.c src/cutscene.c src/minigame_fingerprint.c src/minigame_wires.c src/minigame_qte.c src/expansion.c \
             -o out-win/HacksToHacks.exe \
             -L"$RL/lib" -lraylib \
             -lgdi32 -lwinmm -lopengl32
@@ -257,7 +261,7 @@ jobs:
 
       - name: Build raylib for Linux (as static library)
         run: |
-          git clone --depth 1 --branch 5.0 https://github.com/raysan5/raylib.git raylib-src
+          git clone --depth 1 --branch 6.2 https://github.com/raysan5/raylib.git raylib-src
           cmake -S raylib-src -B raylib-build \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_SHARED_LIBS=OFF \
@@ -285,6 +289,7 @@ jobs:
           gcc -O2 -Wall -Isrc -DPLATFORM_DESKTOP -I$RL_SRC -c src/minigame_fingerprint.c -o out-linux/minigame_fingerprint.o
           gcc -O2 -Wall -Isrc -DPLATFORM_DESKTOP -I$RL_SRC -c src/minigame_wires.c -o out-linux/minigame_wires.o
           gcc -O2 -Wall -Isrc -DPLATFORM_DESKTOP -I$RL_SRC -c src/minigame_qte.c -o out-linux/minigame_qte.o
+          gcc -O2 -Wall -Isrc -DPLATFORM_DESKTOP -I$RL_SRC -c src/expansion.c -o out-linux/expansion.o
 
           # Compile SDL3 platform adapter
           gcc -O2 -Wall \
@@ -295,7 +300,7 @@ jobs:
           # Link everything
           gcc out-linux/main.o out-linux/cJSON.o out-linux/tween.o \
               out-linux/city3d.o out-linux/cutscene.o \
-              out-linux/minigame_fingerprint.o out-linux/minigame_wires.o out-linux/minigame_qte.o \
+              out-linux/minigame_fingerprint.o out-linux/minigame_wires.o out-linux/minigame_qte.o out-linux/expansion.o \
               out-linux/platform_sdl3.o \
               $RL_LIB/libraylib.a \
               -L$SDL3_LIB -lSDL3 \
@@ -408,32 +413,69 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install ARM Cross-Compiler and Raylib Dependencies
+      - name: Install ARM cross-compiler
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross libasound2-dev libgl1-mesa-dev libgles2-mesa-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libwayland-dev libxkbcommon-dev
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
 
-      - name: Build Raylib and SDL3 for AArch64
+      - name: Download raylib 6.2 Linux ARM64 SDK
         run: |
-          echo "We will use the standard gcc for now, assuming user will compile on their Pi, or cross-compile."
-          export CC=aarch64-linux-gnu-gcc
-          export CXX=aarch64-linux-gnu-g++
+          set -euo pipefail
+          curl -fLO https://github.com/raysan5/raylib/releases/download/6.2/raylib-6.2_linux_arm64.tar.gz
+          mkdir -p raylib-arm64
+          tar -xzf raylib-6.2_linux_arm64.tar.gz -C raylib-arm64
+          # Struttura del tar non garantita: individua include/ e lib/ reali.
+          RAYLIB_H="$(find raylib-arm64 -name raylib.h -print -quit)"
+          LIBRAYLIB="$(find raylib-arm64 -name 'libraylib.*' -print -quit)"
+          if [ -z "$RAYLIB_H" ] || [ -z "$LIBRAYLIB" ]; then
+            echo "ERROR: raylib.h o libraylib non trovati nel tar ARM64:"
+            find raylib-arm64 -maxdepth 4 -type f | head -50
+            exit 1
+          fi
+          echo "RAYLIB_INC=$(dirname "$RAYLIB_H")" >> "$GITHUB_ENV"
+          echo "RAYLIB_LIBDIR=$(dirname "$LIBRAYLIB")" >> "$GITHUB_ENV"
+          echo "raylib ARM64: include=$(dirname "$RAYLIB_H") lib=$(dirname "$LIBRAYLIB")"
+
+      - name: Cross-compile game for AArch64
+        run: |
+          set -euo pipefail
           mkdir -p out-rpi
-          $CC -O2 -Wall -Isrc -DPLATFORM_DESKTOP src/main.c src/cJSON.c src/tween.c src/city3d.c src/cutscene.c src/minigame_fingerprint.c src/minigame_wires.c src/minigame_qte.c -o out-rpi/HacksToHacks-RPi -lm -lpthread -ldl -lrt || echo "Missing raylib AArch64 libs, skipping strict build for now"
-          cp -r assets out-rpi/ 2>/dev/null || true
-          cp -r locales out-rpi/ 2>/dev/null || true
-          
+          aarch64-linux-gnu-gcc -O2 -Wall -Isrc -I"$RAYLIB_INC" -DPLATFORM_DESKTOP \
+            src/main.c src/cJSON.c src/tween.c src/city3d.c src/cutscene.c \
+            src/minigame_fingerprint.c src/minigame_wires.c src/minigame_qte.c \
+            src/expansion.c \
+            -o out-rpi/HacksToHacks-RPi \
+            -L"$RAYLIB_LIBDIR" -lraylib -lm -lpthread -ldl -lrt
+          # Il job deve fallire se il binario non esiste o non e' AArch64:
+          # niente successi finti.
+          test -f out-rpi/HacksToHacks-RPi
+          file out-rpi/HacksToHacks-RPi
+          file out-rpi/HacksToHacks-RPi | grep -qi 'aarch64\|ARM aarch64'
+          cp -r assets out-rpi/
+          cp -r locales out-rpi/
+          cat > out-rpi/README.txt << 'EOF'
+          HacksToHacks - Raspberry Pi (AArch64)
+          =====================================
+          Esegui: ./HacksToHacks-RPi
+          Requisiti: Raspberry Pi OS 64-bit, ambiente grafico con OpenGL.
+          Build sperimentale: non testata su hardware reale in CI.
+          EOF
+
       - name: Package Raspberry Pi ZIP
         run: |
+          set -euo pipefail
+          test -f out-rpi/HacksToHacks-RPi
           cd out-rpi
           zip -r ../HacksToHacks-Raspberry.zip .
           cd ..
-          
+          ls -lh HacksToHacks-Raspberry.zip
+
       - name: Upload Raspberry Pi artifact
         uses: actions/upload-artifact@v4
         with:
           name: rpi-zip
           path: HacksToHacks-Raspberry.zip
+          if-no-files-found: error
           retention-days: 7
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -522,6 +564,12 @@ jobs:
 
             Il gioco hacker finalmente su tutte le piattaforme!
 
+            ### ✨ Novità 2.5.0
+            - **Espansione Operazioni Globali**: 6 nuove operazioni (Tokyo, Berlino, Parigi, New York, Dubai, Sydney) con hub dedicato e minigioco a sequenza di frecce con timer e punteggio; i 6 nuovi target compaiono anche sulla mappa (12 in totale).
+            - **90 nuovi shader avanzati** (194 in totale) con effetti CRT, glitch, pixelate, hue shift e altro.
+            - **raylib aggiornata a 6.2** su web, Windows, Linux e Raspberry Pi (iOS resta temporaneamente su XCFramework 6.0.3, in attesa di un pacchetto 6.2).
+            - Fix CI: build Linux riparata, Raspberry Pi ora compila davvero un binario AArch64 (o fallisce), Windows compila tutti i sorgenti.
+
             ### 📥 Download
 
             | Piattaforma | File | Note |
@@ -529,7 +577,8 @@ jobs:
             | 🍎 **iPhone / iPad** | `HacksToHacks.ipa` | Installa via AltStore |
             | 🪟 **Windows 10/11** | `HacksToHacks-Windows.zip` | Esegui `HacksToHacks.exe` |
             | 🐧 **Linux x86_64** | `HacksToHacks-Linux-SDL3.zip` | Backend SDL3 statico |
-            | 🎮 **Wii U** | `HacksToHacks-WiiU.zip` | `.rpx` homebrew |
+            | 🎮 **Wii U** | `HacksToHacks-WiiU.zip` | `.rpx` homebrew (sperimentale) |
+            | 🍓 **Raspberry Pi** | `HacksToHacks-Raspberry.zip` | AArch64 (sperimentale) |
 
             ### 🍎 Installazione iOS/iPadOS (AltStore)
             Aggiungi questa sorgente in AltStore → Browse → `+`:
