@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.11)
-project(HacksToHacks VERSION 2.1 LANGUAGES C)
+cmake_minimum_required(VERSION 3.16)
+project(HacksToHacks VERSION 2.5.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(DOWNLOAD_EXTRACT_TIMESTAMP ON)
@@ -7,7 +7,7 @@ set(DOWNLOAD_EXTRACT_TIMESTAMP ON)
 include(FetchContent)
 FetchContent_Declare(
     raylib
-    URL https://github.com/raysan5/raylib/archive/refs/tags/5.0.tar.gz
+    URL https://github.com/raysan5/raylib/archive/refs/tags/6.2.tar.gz
     DOWNLOAD_EXTRACT_TIMESTAMP ON
 )
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -22,6 +22,8 @@ add_executable(HacksToHacks
     src/cutscene.c
     src/minigame_fingerprint.c
     src/minigame_wires.c
+    src/minigame_qte.c
+    src/expansion.c
 )
 
 target_include_directories(HacksToHacks PRIVATE src)
@@ -40,8 +42,8 @@ if(APPLE)
     set_target_properties(HacksToHacks PROPERTIES
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_BUNDLE_NAME "HacksToHacks"
-        MACOSX_BUNDLE_BUNDLE_VERSION "1.0"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING "1.0"
+        MACOSX_BUNDLE_BUNDLE_VERSION "2.5.0"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "2.5.0"
         MACOSX_BUNDLE_GUI_IDENTIFIER "com.hacksToHacks.game"
         XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED "NO"
         XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY ""
