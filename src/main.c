@@ -23,8 +23,9 @@
 #include "minigame_fingerprint.h"
 #include "minigame_wires.h"
 #include "minigame_qte.h"
+#include "expansion.h"
 
-typedef enum GameScreen { EPILEPSY_WARNING = 0, NAME_INPUT, TITLE, CUTSCENE, GAMEPLAY, SETTINGS, HACKING_MINIGAME, FINGERPRINT_MINIGAME, WIRES_MINIGAME, HACKING_QTE } GameScreen;
+typedef enum GameScreen { EPILEPSY_WARNING = 0, NAME_INPUT, TITLE, CUTSCENE, GAMEPLAY, SETTINGS, HACKING_MINIGAME, FINGERPRINT_MINIGAME, WIRES_MINIGAME, HACKING_QTE, EXPANSION_HUB, EXPANSION_MISSION } GameScreen;
 GameScreen currentScreen = EPILEPSY_WARNING;
 char currentLang[10] = "it";
 char pcUsername[128] = "UNKNOWN";
@@ -45,6 +46,7 @@ Sound sndKarenSuccess;
 Sound sndHackerUI[200];
 FingerprintHackState fpState;
 WiresHackState wiresState;
+ExpansionState expansionState;
 
 void LoadLanguage(const char* langCode) {
     char path[256];
@@ -126,11 +128,13 @@ float warningTime = 0.0f;
 float screenShake = 0.0f;
 int menuSelection = 0; 
 int selectedTarget = 0;
-const char* targets[] = { "CENTRAL BANK NAPLES", "CCTV GRID MILAN", "UNKNOWN PC", "ELEVATOR CONTROL (MILAN)", "BROADCAST TOWER (MADRID)", "SMART TV NETWORK (BUENOS AIRES)" };
-int numTargets = 6;
+const char* targets[] = { "CENTRAL BANK NAPLES", "CCTV GRID MILAN", "UNKNOWN PC", "ELEVATOR CONTROL (MILAN)", "BROADCAST TOWER (MADRID)", "SMART TV NETWORK (BUENOS AIRES)",
+    /* Operazioni espansione (v2.5.0): target >= 6 avvia la missione a sequenza */
+    "TOKYO METRO GRID", "BERLIN DATA VAULT", "PARIS MUSEUM SECURITY", "NEW YORK STOCK FEED", "DUBAI SKY TOWER SYSTEMS", "SYDNEY HARBOUR NETWORK" };
+int numTargets = 12;
 Shader glitchShader;
 Shader bloomShader;
-#define NUM_ADVANCED_SHADERS 104
+#define NUM_ADVANCED_SHADERS 194
 Shader advancedShaders[NUM_ADVANCED_SHADERS];
 int currentAdvancedShader = 0;
 float advancedShaderTimer = 0.0f;
@@ -289,6 +293,7 @@ void InitGame(void)
     camera.projection = CAMERA_PERSPECTIVE;
     
     InitCity3D();
+    ExpansionInit(&expansionState);
     
     // Load shaders
     glitchShader = LoadShader(0, "assets/shaders/glitch.fs");
@@ -297,7 +302,8 @@ void InitGame(void)
     
     // Load advanced shaders
     for(int i = 0; i < NUM_ADVANCED_SHADERS; i++) {
-        advancedShaders[i] = LoadShader(0, TextFormat("assets/shaders/shader_%d.fs", i));
+        if (i < 104) advancedShaders[i] = LoadShader(0, TextFormat("assets/shaders/shader_%d.fs", i));
+        else advancedShaders[i] = LoadShaderFromMemory(0, ExpansionShaderSource(i));
     }
     target = LoadRenderTexture(SCREEN_WIDTH, SCREEN_HEIGHT);
 }
@@ -426,8 +432,14 @@ void UpdateDrawFrame(void)
             typewriterTime += dt * 30.0f;
             
             Rectangle btnPlay = {SCREEN_WIDTH/2 - 100, 400, 200, 50};
-            Rectangle btnOpt = {SCREEN_WIDTH/2 - 100, 460, 200, 50};
-            Rectangle btnExit = {SCREEN_WIDTH/2 - 100, 520, 200, 50};
+            Rectangle btnExpansion = {SCREEN_WIDTH/2 - 100, 460, 200, 50};
+            Rectangle btnOpt = {SCREEN_WIDTH/2 - 100, 520, 200, 50};
+            Rectangle btnExit = {SCREEN_WIDTH/2 - 100, 580, 200, 50};
+
+            if (CheckCollisionPointRec(mouse, btnPlay)) menuSelection = 0;
+            else if (CheckCollisionPointRec(mouse, btnExpansion)) menuSelection = 1;
+            else if (CheckCollisionPointRec(mouse, btnOpt)) menuSelection = 2;
+            else if (CheckCollisionPointRec(mouse, btnExit)) menuSelection = 3;
             
             if (clicked) {
                 if (CheckCollisionPointRec(mouse, btnPlay)) {
@@ -455,6 +467,8 @@ void UpdateDrawFrame(void)
                     frames[3].text = "Agent A: Execute the payload. Let's start the show.";
                     frames[3].timePerChar = 0.05f;
                     PlayCutscene(frames, 4);
+                } else if (CheckCollisionPointRec(mouse, btnExpansion)) {
+                    StopSound(sndKarenIntro); currentScreen = EXPANSION_HUB;
                 } else if (CheckCollisionPointRec(mouse, btnOpt)) {
                     StopSound(sndKarenIntro); currentScreen = SETTINGS;
                 } else if (CheckCollisionPointRec(mouse, btnExit)) {
@@ -465,8 +479,8 @@ void UpdateDrawFrame(void)
                 }
             }
             
-            if (IsKeyPressed(KEY_DOWN)) menuSelection = (menuSelection + 1) % 3;
-            if (IsKeyPressed(KEY_UP)) menuSelection = (menuSelection - 1 + 3) % 3;
+            if (IsKeyPressed(KEY_DOWN)) menuSelection = (menuSelection + 1) % 4;
+            if (IsKeyPressed(KEY_UP)) menuSelection = (menuSelection - 1 + 4) % 4;
             
             if (IsKeyPressed(KEY_ENTER)) {
                 StopSound(sndKarenIntro);
@@ -495,8 +509,9 @@ void UpdateDrawFrame(void)
                     frames[3].timePerChar = 0.05f;
                     PlayCutscene(frames, 4);
                 }
-                else if (menuSelection == 1) currentScreen = SETTINGS;
-                else if (menuSelection == 2) {
+                else if (menuSelection == 1) currentScreen = EXPANSION_HUB;
+                else if (menuSelection == 2) currentScreen = SETTINGS;
+                else if (menuSelection == 3) {
 #if !defined(PLATFORM_WEB) && !defined(PLATFORM_ANDROID) && !defined(PLATFORM_IOS)
                     CloseWindow();
                     exit(0);
@@ -525,7 +540,11 @@ void UpdateDrawFrame(void)
                 if (CheckCollisionPointRec(mouse, btnPrev)) selectedTarget = (selectedTarget - 1 + numTargets) % numTargets;
                 else if (CheckCollisionPointRec(mouse, btnNext)) selectedTarget = (selectedTarget + 1) % numTargets;
                 else if (CheckCollisionPointRec(mouse, btnHack)) {
-                    if (selectedTarget == 3) {
+                    if (selectedTarget >= 6) {
+                        /* Target espansione: missione a sequenza di frecce */
+                        ExpansionStartMission(&expansionState, selectedTarget - 6);
+                        currentScreen = EXPANSION_MISSION;
+                    } else if (selectedTarget == 3) {
                         currentScreen = WIRES_MINIGAME;
                         InitWiresHack(&wiresState);
                     } else if (selectedTarget == 4 || selectedTarget == 5) {
@@ -670,6 +689,25 @@ void UpdateDrawFrame(void)
             }
             break;
         }
+        case EXPANSION_HUB: {
+            ExpansionResult result = ExpansionUpdateHub(&expansionState, dt);
+            if (result == EXPANSION_RESULT_EXIT_HUB) currentScreen = TITLE;
+            else if (result == EXPANSION_RESULT_START_MISSION) currentScreen = EXPANSION_MISSION;
+            break;
+        }
+        case EXPANSION_MISSION: {
+            ExpansionResult result = ExpansionUpdateMission(&expansionState, dt);
+            if (result == EXPANSION_RESULT_MISSION_WON) {
+                PlaySound(sndGranted);
+                currentScreen = EXPANSION_HUB;
+            } else if (result == EXPANSION_RESULT_MISSION_LOST) {
+                PlaySound(sndDenied);
+                currentScreen = EXPANSION_HUB;
+            } else if (result == EXPANSION_RESULT_EXIT_MISSION) {
+                currentScreen = EXPANSION_HUB;
+            }
+            break;
+        }
         case SETTINGS: {
             settingsScrollY -= 100.0f * dt;
             if (settingsScrollY < -500.0f) settingsScrollY = SCREEN_HEIGHT;
@@ -729,12 +767,14 @@ void UpdateDrawFrame(void)
             
             int menuY = 400;
             const char* mPlay = GetText("MENU_PLAY");
+            const char* mExpansion = GetText("MENU_EXPANSION");
             const char* mOpt = GetText("MENU_OPTIONS");
             const char* mExit = GetText("MENU_EXIT");
-            
+
             DrawTextHacker(mPlay, SCREEN_WIDTH/2 - MeasureTextEx(customFont, mPlay, 40, 2).x/2, menuY, 40, menuSelection == 0 ? WHITE : HACKER_DARK_GREEN);
-            DrawTextHacker(mOpt, SCREEN_WIDTH/2 - MeasureTextEx(customFont, mOpt, 40, 2).x/2, menuY + 60, 40, menuSelection == 1 ? WHITE : HACKER_DARK_GREEN);
-            DrawTextHacker(mExit, SCREEN_WIDTH/2 - MeasureTextEx(customFont, mExit, 40, 2).x/2, menuY + 120, 40, menuSelection == 2 ? WHITE : HACKER_DARK_GREEN);
+            DrawTextHacker(mExpansion, SCREEN_WIDTH/2 - MeasureTextEx(customFont, mExpansion, 40, 2).x/2, menuY + 60, 40, menuSelection == 1 ? WHITE : HACKER_DARK_GREEN);
+            DrawTextHacker(mOpt, SCREEN_WIDTH/2 - MeasureTextEx(customFont, mOpt, 40, 2).x/2, menuY + 120, 40, menuSelection == 2 ? WHITE : HACKER_DARK_GREEN);
+            DrawTextHacker(mExit, SCREEN_WIDTH/2 - MeasureTextEx(customFont, mExit, 40, 2).x/2, menuY + 180, 40, menuSelection == 3 ? WHITE : HACKER_DARK_GREEN);
             
             if(titleAnimTime > 1.0f) {
                 Rectangle karenBox = {20, 20, 400, 250};
@@ -883,6 +923,12 @@ void UpdateDrawFrame(void)
             }
             break;
         }
+        case EXPANSION_HUB:
+            ExpansionDrawHub(&expansionState, SCREEN_WIDTH, SCREEN_HEIGHT);
+            break;
+        case EXPANSION_MISSION:
+            ExpansionDrawMission(&expansionState, SCREEN_WIDTH, SCREEN_HEIGHT);
+            break;
         case SETTINGS: {
             DrawTextHacker("IMPOSTAZIONI", 50, 20, 60, HACKER_GREEN);
             
