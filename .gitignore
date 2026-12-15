@@ -1,12 +1,49 @@
+# --- Ambienti e dipendenze locali ---
 /venv/
+.venv/
+__pycache__/
+*.pyc
+
+# --- raylib e dipendenze scaricate ---
 /raylib/
+raylib-src/
+raylib-win/
+raylib-xcf/
+SDL3-src/
+SDL3-build/
+SDL3-install/
+
+# --- Output di build ---
 /bin/
 /build_web/
+/build*/
+!/wiiu/
+out-*/
+Payload/
+release-assets/
 *.exe
 *.o
 *.a
+*.ipa
+*.rpx
+*.elf
+*.zip
+
+# --- Log: mai in repo, restano in cronologia e artifact Actions ---
+*.log
+*_log.txt
+all_logs.txt
+current_run_log.txt
+logs2/
+logs3/
+logs_extracted/
+
+# --- File generati / locali già ignorati in precedenza ---
 stb_image.h
 stb_image_write.h
 split_images.c
 split_images.py
-*.zip
+
+# --- Sistema operativo ---
+.DS_Store
+Thumbs.db
